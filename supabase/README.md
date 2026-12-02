@@ -11,6 +11,7 @@ Database for the Architectural Control Committee portal: homeowner directory, AC
 | `20261202000003_row_level_security.sql` | Row-level security on every table, function permissions |
 | `20261202000004_storage.sql` | Private buckets `application-attachments` and `governing-documents` plus their access policies |
 | `20261202000005_foreign_key_indexes.sql` | Remaining foreign-key indexes |
+| `20261202000006_username_available.sql` | `username_available()` check used by the sign-up form |
 
 `seed.sql` loads demo data (Demo Subdivision, lots 101–105, one test user per role). Development only.
 
