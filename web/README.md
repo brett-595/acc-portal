@@ -1,6 +1,6 @@
-# ACC Portal: homeowner web app
+# ACC Portal: web app
 
-Static web app for homeowners to register, link their property, and submit and track Architectural Control Committee applications. It talks directly to Supabase; every permission is enforced by the database (see `../supabase`).
+Static web app for homeowners, property managers and the Board. Homeowners register, link their property, and submit and track Architectural Control Committee applications; the property manager reviews them; the Board decides. It talks directly to Supabase; every permission is enforced by the database (see `../supabase`).
 
 No build step: plain HTML, CSS and JavaScript modules. `supabase-js` loads from esm.sh.
 
@@ -11,11 +11,30 @@ No build step: plain HTML, CSS and JavaScript modules. `supabase-js` loads from 
 | `#/login` | Sign in (email + password) |
 | `#/register` | Create account: full name, username, email, phone, password |
 | `#/forgot`, `#/reset` | Request a reset link, then choose a new password |
-| `#/claim` | Link a property with the invitation code from the HOA mailing |
+| `#/claim` | Enter an invitation code: links a property, or activates PM / Board access |
 | `#/` | My applications, with a callout when the PM is waiting on a reply |
 | `#/new`, `#/app/<id>/edit` | Application form: property, contact, scope, timing, attachments (PDF/JPG/PNG, max 10 × 15 MB), CC&R acknowledgement; save draft or submit |
 | `#/app/<id>` | Status, Board decision, messages with the PM (reply/answer), details, files, progress timeline, withdraw |
 | `#/documents` | Current CC&Rs, By-laws and design guidelines |
+
+Property manager (roles `property_manager`, `admin`):
+
+| Route | Screen |
+| --- | --- |
+| `#/pm` | Review queue: To review, Ready to file, Waiting on homeowner, With the Board, Rejected, All; search and community filter |
+| `#/pm/app/<id>` | Review: approve and send to Board (with recommendation), ask for more information, reject with a reason, take back from Board, file with a reference, mark work complete; internal notes; email log |
+| `#/records` | Filed applications per community, with the community's records location |
+| `#/record/<id>` | Printable decision record (print or save as PDF for the community repository) |
+| `#/team` | Board and PM accounts, invitation codes, Board titles (e.g. Chairman), records location |
+
+Board (role `board_member`):
+
+| Route | Screen |
+| --- | --- |
+| `#/board` | Awaiting decision and Decided lists |
+| `#/board/app/<id>` | PM recommendation, details, files, notes; record Approve / Approve with conditions / Deny; send back to PM |
+
+Someone with several roles gets a view switcher in the header. Homeowner drafts are never visible to the PM or Board.
 
 ## Run locally
 
@@ -43,6 +62,4 @@ Add `http://localhost:8000` to Supabase → Authentication → URL Configuration
 
 ## Not yet included
 
-- Email notifications (submission receipt, PM questions, decision)
-- Property manager and Board screens
 - Profile editing

@@ -61,6 +61,7 @@ export const STATUS = {
   draft:                    { label: 'Draft',                     tone: 'neutral', help: 'Not yet sent. You can keep editing.' },
   submitted:                { label: 'Submitted',                 tone: 'info',    help: 'Waiting for the property manager to review.' },
   info_requested:           { label: 'More information needed',   tone: 'warning', help: 'The property manager has questions. Reply below.' },
+  rejected:                 { label: 'Rejected',                  tone: 'critical',help: 'The property manager returned your application. See the reason below, then revise and resubmit it, or withdraw it.' },
   pm_review:                { label: 'Under review',              tone: 'info',    help: 'The property manager is reviewing your application.' },
   with_board:               { label: 'With the Board',            tone: 'info',    help: 'The Board is reviewing your application for a final decision.' },
   approved:                 { label: 'Approved',                  tone: 'good',    help: 'Your project is approved.' },
@@ -73,8 +74,36 @@ export const STATUS = {
 export const statusBadge = (status) =>
   html`<span class="badge badge-${STATUS[status]?.tone ?? 'neutral'}">${STATUS[status]?.label ?? status}</span>`;
 
-export const canEdit = (status) => status === 'draft' || status === 'info_requested';
-export const canWithdraw = (status) => ['draft', 'submitted', 'pm_review', 'info_requested', 'with_board'].includes(status);
+export const canEdit = (status) => ['draft', 'info_requested', 'rejected'].includes(status);
+export const canWithdraw = (status) => ['draft', 'submitted', 'pm_review', 'info_requested', 'with_board', 'rejected'].includes(status);
+
+// How the same statuses read to the property manager and the Board
+export const STAFF_STATUS = {
+  submitted: 'New',
+  pm_review: 'In review',
+  info_requested: 'Waiting on homeowner',
+  rejected: 'Rejected (with homeowner)',
+  with_board: 'With the Board',
+};
+export const staffBadge = (status) =>
+  html`<span class="badge badge-${STATUS[status]?.tone ?? 'neutral'}">${STAFF_STATUS[status] ?? STATUS[status]?.label ?? status}</span>`;
+
+export const DECIDED = ['approved', 'approved_with_conditions', 'denied', 'completed'];
+
+export const RECOMMENDATION = {
+  approve: 'Approve',
+  approve_with_conditions: 'Approve with conditions',
+  deny: 'Deny',
+};
+
+export const ROLE_LABEL = {
+  homeowner: 'Homeowner',
+  property_manager: 'Property manager',
+  board_member: 'Board member',
+  admin: 'Administrator',
+};
+
+export const personName = (p) => p?.full_name || p?.username || '';
 
 // ---- Toasts -------------------------------------------------------------------
 export function toast(message, tone = 'good') {

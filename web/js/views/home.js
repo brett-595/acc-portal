@@ -1,13 +1,15 @@
-import { claimLot, listMyApplications } from '../data.js';
-import { html, mount, $, toast, friendlyError, setBusy, statusBadge, formatDate, addressOf } from '../ui.js';
+import { redeemInviteCode, listMyApplications } from '../data.js';
+import { html, mount, $, toast, friendlyError, setBusy, statusBadge, formatDate, addressOf, ROLE_LABEL } from '../ui.js';
 
-// ---- Link a property with an invitation code ---------------------------------------
+// ---- Invitation code: links a property, or gives PM / Board access ------------------
 export function claimView(el, _params, ctx) {
   const hasLots = ctx.state.lots.length > 0;
+  const hasAccess = ctx.workspaces().length > 0;
   mount(el, html`
     <section class="narrow">
-      <h1>${hasLots ? 'Link another property' : 'Link your property'}</h1>
-      <p class="muted">Enter the invitation code from your HOA mailing. It connects your account to your home so you can submit requests for it.</p>
+      <h1>${hasLots ? 'Link another property' : hasAccess ? 'Enter an invitation code' : 'Link your property'}</h1>
+      <p class="muted">Enter the invitation code from your HOA mailing to connect your account to your home.
+        Property managers and Board members: enter the code you were sent to activate your access.</p>
       <form id="claim" class="card" novalidate>
         <div class="form-error" role="alert" tabindex="-1" hidden></div>
         <label>Invitation code
@@ -15,8 +17,8 @@ export function claimView(el, _params, ctx) {
         </label>
         <button class="btn btn-primary" type="submit">Link property</button>
       </form>
-      <p class="muted small">No code, or it isn't working? Contact your property manager and they can link your account for you.</p>
-      ${hasLots ? html`<p><a href="#/">Back to my applications</a></p>` : ''}
+      <p class="muted small">No code, or it isn't working? Contact your property manager.</p>
+      ${hasAccess ? html`<p><a href="${ctx.defaultHome()}">Back</a></p>` : ''}
     </section>`);
 
   const form = $('#claim', el);
@@ -32,14 +34,20 @@ export function claimView(el, _params, ctx) {
     const btn = $('button', form);
     setBusy(btn, true, 'Linking…');
     try {
-      await claimLot(code);
+      const result = await redeemInviteCode(code);
       await ctx.refreshLots();
-      toast('Your property is linked.');
-      ctx.navigate('#/');
+      if (result?.kind === 'role') {
+        toast(`You now have ${ROLE_LABEL[result.role]?.toLowerCase() ?? result.role} access for ${result.subdivision}.`);
+        ctx.navigate(result.role === 'board_member' ? '#/board' : '#/pm');
+      } else {
+        toast('Your property is linked.');
+        ctx.navigate('#/');
+      }
     } catch (e2) {
       setBusy(btn, false);
       err.textContent = /not recognised|already used/i.test(e2.message)
         ? 'That code wasn\'t recognised or has already been used. Check it and try again.'
+        : /expired/i.test(e2.message) ? 'That invitation code has expired. Ask for a new one.'
         : friendlyError(e2);
       err.hidden = false;
       err.focus();
@@ -53,6 +61,7 @@ export async function applicationsView(el, _params, ctx) {
 
   const apps = await listMyApplications(ctx.state.session.user.id);
   const needsReply = apps.filter((a) => a.status === 'info_requested');
+  const rejected = apps.filter((a) => a.status === 'rejected');
 
   mount(el, html`
     <div class="page-head">
@@ -67,6 +76,12 @@ export async function applicationsView(el, _params, ctx) {
       <div class="callout callout-warning" role="status">
         <strong>${needsReply.length === 1 ? '1 application needs' : `${needsReply.length} applications need`} your reply.</strong>
         The property manager has questions — open it to respond.
+      </div>` : ''}
+
+    ${rejected.length ? html`
+      <div class="callout callout-critical" role="status">
+        <strong>${rejected.length === 1 ? '1 application was' : `${rejected.length} applications were`} returned to you.</strong>
+        The property manager rejected it. Open it to see why, then revise and resubmit, or withdraw it.
       </div>` : ''}
 
     ${apps.length === 0 ? html`
