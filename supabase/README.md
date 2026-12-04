@@ -12,8 +12,13 @@ Database for the Architectural Control Committee portal: homeowner directory, AC
 | `20261202000004_storage.sql` | Private buckets `application-attachments` and `governing-documents` plus their access policies |
 | `20261202000005_foreign_key_indexes.sql` | Remaining foreign-key indexes |
 | `20261202000006_username_available.sql` | `username_available()` check used by the sign-up form |
+| `20261203000001_rejected_status.sql` | Adds the `rejected` status |
+| `20261203000002_pm_board_workflow.sql` | PM reject / approve, filing, private drafts, several roles per person, Board titles, staff invitation codes, email outbox and its triggers |
+| `20261203000003_notification_delivery.sql` | pg_net + pg_cron wiring that calls the `send-notifications` Edge Function (project-specific URL) |
 
 `seed.sql` loads demo data (Demo Subdivision, lots 101–105, one test user per role). Development only.
+
+`tests/pm_board_workflow_test.sql` checks the property manager and Board workflow (22 checks: private drafts, reject and resubmit, approve to Board, Board decision, emails, filing, invitations, no self-review) and rolls everything back.
 
 `tests/workflow_and_rls_test.sql` walks one application from draft to Board decision as each role, checks what each role can and can't do, then rolls everything back. Paste it into the SQL editor; the error message it raises is the test report.
 
@@ -34,19 +39,52 @@ Database for the Architectural Control Committee portal: homeowner directory, AC
 | `status_events` | Every status change with who and when |
 | `governing_documents` | CC&Rs, By-laws, guidelines with versions and effective dates |
 | `audit_log` | Append-only log of every insert/update/delete on key tables |
+| `notifications` | Email outbox: one row per email, with delivery status. Staff can read their community's log |
+| `role_invitations` | One-time codes that give someone property manager, admin or Board access |
+| `app_settings` | Internal settings read only by database functions (the Edge Function URL) |
 
 ## Application statuses
 
 ```
-draft -> submitted -> pm_review <-> info_requested
-                          |
-                          v
-                      with_board -> approved | approved_with_conditions | denied
-approved / approved_with_conditions -> completed
-draft / submitted / pm_review / info_requested / with_board -> withdrawn
+draft / rejected -> submitted -> pm_review <-> info_requested
+                                    |
+                     rejected <-----+-----> with_board -> approved | approved_with_conditions | denied
+                  (back to homeowner)                          |
+                                                    PM files it (filed_at); approved work -> completed
+any open status -> withdrawn (homeowner)
 ```
 
-The database enforces who can make each move (see `applications_before_update`). Examples: only the applicant submits; only PM/admin forwards to the Board and must add a recommendation first; only a Board member records the decision; denials need a reason; approvals with conditions need the conditions. A homeowner's `answer` comment moves an application from `info_requested` back to `pm_review` automatically.
+The database enforces who can make each move (see `applications_before_update`):
+
+- Drafts are private. The PM sees an application once it is submitted; the Board once the PM sends it to them.
+- Only the PM/admin rejects (reason required) or sends to the Board (recommendation required). A rejected application goes back to the homeowner, who can edit and resubmit it, or withdraw it.
+- Only a Board member records the decision; denials need a reason and conditional approvals need conditions.
+- Only the PM files a decided application (`filed_at`, `filed_by`, `filing_reference`). Each community can store its `records_location`.
+- Nobody reviews or decides their own application (a Board member is often also a homeowner).
+- A homeowner's `answer` comment moves an application from `info_requested` back to `pm_review` automatically.
+
+## Emails
+
+Every workflow step queues emails in `notifications` (trigger `applications_after_status_change`):
+
+| Step | Who is emailed |
+| --- | --- |
+| Submitted or resubmitted | Property managers |
+| More information requested | Homeowner |
+| Rejected by PM | Homeowner (with the reason) |
+| Approved by PM, sent to Board | Board members |
+| Board decision | Homeowner and property managers |
+| Board sends it back | Property managers |
+
+The `send-notifications` Edge Function (`functions/send-notifications`) delivers them through [Resend](https://resend.com). It runs straight after each step (pg_net) and every 5 minutes as a retry (pg_cron). Until its secrets are set, emails stay queued and the PM's application page shows them as "queued".
+
+To turn email on, in Supabase: **Edge Functions → Secrets**, add `RESEND_API_KEY` and `EMAIL_FROM` (for example `ACC Portal <acc@yourdomain.com>`, on a domain verified in Resend). Optional: `PORTAL_URL`.
+
+## Staff and Board accounts
+
+1. A property manager or admin opens **Team** in the portal and creates an invitation code (PMs can invite Board members, with a title such as Chairman; admins can also invite PMs and admins).
+2. The person creates an account in the portal and enters the code. `redeem_invite_code` gives them the role. Codes work once and expire after 14 days.
+3. A person can hold several roles in a community, e.g. homeowner and Chairman, and switches between views in the header.
 
 ## Homeowner sign-up flow
 
@@ -63,6 +101,5 @@ Both buckets are private. Serve files with `createSignedUrl`.
 
 ## Not yet built (by design)
 
-- Email notifications: to be handled by an Edge Function or database webhook once the email provider is chosen.
 - Automatic decision when the Board quorum is reached: currently a Board member records the decision. This waits on the brief's open question about how the Board decides.
 - Reports and reminders: phase 2.

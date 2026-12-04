@@ -18,8 +18,19 @@ export async function getProfile(userId) {
   return check(await supabase.from('profiles').select('*').eq('id', userId).single());
 }
 
-export async function claimLot(code) {
-  return check(await supabase.rpc('claim_lot', { p_invite_code: code }));
+// Works for a homeowner's lot code and for staff / Board invitation codes
+export async function redeemInviteCode(code) {
+  return check(await supabase.rpc('redeem_invite_code', { p_code: code }));
+}
+
+// Every role the user holds, with the community it applies to
+export async function getMemberships(userId) {
+  return check(
+    await supabase
+      .from('memberships')
+      .select('id, role, board_title, subdivision:subdivisions(id, name, records_location)')
+      .eq('user_id', userId)
+  );
 }
 
 // Lots the signed-in homeowner currently owns and has verified
@@ -45,6 +56,13 @@ export async function getProjectTypes() {
 const LIST_FIELDS =
   'id, reference_no, title, status, created_at, submitted_at, decided_at, lot:lots(street_address, lot_number), project_type:project_types(name)';
 
+// Property manager and Board lists: everything the database lets this user see
+// beyond their own applications (drafts are never included).
+const STAFF_LIST_FIELDS =
+  'id, reference_no, title, status, applicant_id, applicant_name, subdivision_id, pm_recommendation, final_decision, ' +
+  'submitted_at, forwarded_at, decided_at, filed_at, filing_reference, rejected_at, updated_at, ' +
+  'lot:lots(street_address, lot_number), project_type:project_types(name), subdivision:subdivisions(id, name)';
+
 export async function listMyApplications(userId) {
   return check(
     await supabase.from('applications').select(LIST_FIELDS).eq('applicant_id', userId).order('created_at', { ascending: false })
@@ -58,6 +76,80 @@ export async function getApplication(id) {
       .select('*, lot:lots(id, street_address, lot_number, city, state, postal_code), project_type:project_types(name)')
       .eq('id', id)
       .single()
+  );
+}
+
+export async function listStaffApplications() {
+  return check(
+    await supabase
+      .from('applications')
+      .select(STAFF_LIST_FIELDS)
+      .not('submitted_at', 'is', null)
+      .order('submitted_at', { ascending: false })
+  );
+}
+
+export async function listBoardApplications() {
+  return check(
+    await supabase
+      .from('applications')
+      .select(STAFF_LIST_FIELDS)
+      .not('forwarded_at', 'is', null)
+      .order('forwarded_at', { ascending: false })
+  );
+}
+
+export async function listFiledApplications() {
+  return check(
+    await supabase
+      .from('applications')
+      .select(STAFF_LIST_FIELDS)
+      .not('filed_at', 'is', null)
+      .order('filed_at', { ascending: false })
+  );
+}
+
+// Full record for PM / Board review and the printable decision record
+export async function getApplicationForReview(id) {
+  return check(
+    await supabase
+      .from('applications')
+      .select(
+        '*, lot:lots(id, street_address, lot_number, city, state, postal_code), project_type:project_types(name), ' +
+          'subdivision:subdivisions(id, name, hoa_name, management_company, records_location), ' +
+          'decider:profiles!applications_decided_by_fkey(full_name, username), ' +
+          'filer:profiles!applications_filed_by_fkey(full_name, username), ' +
+          'rejecter:profiles!applications_rejected_by_fkey(full_name, username)'
+      )
+      .eq('id', id)
+      .single()
+  );
+}
+
+// Any workflow move plus the fields that go with it (recommendation, reason,
+// decision). The database decides whether this user may make the move.
+export async function updateWorkflow(id, fields) {
+  return check(await supabase.from('applications').update(fields).eq('id', id).select('id, status').single());
+}
+
+export async function fileApplication(id, { reference, notes }) {
+  return check(
+    await supabase
+      .from('applications')
+      .update({ filed_at: new Date().toISOString(), filing_reference: reference, filing_notes: notes || null })
+      .eq('id', id)
+      .select('id, filed_at')
+      .single()
+  );
+}
+
+export async function listNotifications(applicationId) {
+  return check(
+    await supabase
+      .from('notifications')
+      .select('id, event, recipient_email, subject, status, attempts, last_error, sent_at, created_at')
+      .eq('application_id', applicationId)
+      .order('created_at')
   );
 }
 
@@ -140,17 +232,17 @@ export async function listComments(applicationId) {
   return check(
     await supabase
       .from('application_comments')
-      .select('id, kind, body, created_at, author_id, author:profiles(full_name, username)')
+      .select('id, kind, visibility, body, created_at, author_id, author:profiles(full_name, username)')
       .eq('application_id', applicationId)
       .order('created_at')
   );
 }
 
-export async function addComment(applicationId, authorId, body, kind) {
+export async function addComment(applicationId, authorId, body, kind, visibility = 'homeowner') {
   return check(
     await supabase
       .from('application_comments')
-      .insert({ application_id: applicationId, author_id: authorId, body, kind })
+      .insert({ application_id: applicationId, author_id: authorId, body, kind, visibility })
       .select('id')
       .single()
   );
@@ -160,7 +252,7 @@ export async function listStatusEvents(applicationId) {
   return check(
     await supabase
       .from('status_events')
-      .select('id, from_status, to_status, created_at')
+      .select('id, from_status, to_status, created_at, actor:profiles(full_name, username)')
       .eq('application_id', applicationId)
       .order('created_at')
   );
@@ -180,4 +272,56 @@ export async function listDocuments() {
 
 export async function documentUrl(path) {
   return check(await supabase.storage.from(DOCUMENTS_BUCKET).createSignedUrl(path, 300)).signedUrl;
+}
+
+// ---- Team and community settings (PM / admin) ------------------------------------------
+export async function listTeam(subdivisionId) {
+  return check(
+    await supabase
+      .from('memberships')
+      .select('id, role, board_title, user_id, created_at, profile:profiles(full_name, username, email, phone)')
+      .eq('subdivision_id', subdivisionId)
+      .neq('role', 'homeowner')
+      .order('role')
+  );
+}
+
+export async function listInvitations(subdivisionId) {
+  return check(
+    await supabase
+      .from('role_invitations')
+      .select('id, role, board_title, invitee_name, invitee_email, code, created_at, expires_at, redeemed_at, revoked_at')
+      .eq('subdivision_id', subdivisionId)
+      .is('redeemed_at', null)
+      .is('revoked_at', null)
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false })
+  );
+}
+
+export async function createInvitation(values) {
+  return check(await supabase.from('role_invitations').insert(values).select('id, code, expires_at').single());
+}
+
+export async function revokeInvitation(id) {
+  return check(await supabase.rpc('revoke_role_invitation', { p_invitation: id }));
+}
+
+export async function setBoardTitle(membershipId, title) {
+  return check(await supabase.rpc('set_board_title', { p_membership: membershipId, p_title: title }));
+}
+
+export async function removeMembership(membershipId) {
+  return check(await supabase.rpc('remove_membership', { p_membership: membershipId }));
+}
+
+export async function updateRecordsLocation(subdivisionId, location) {
+  return check(
+    await supabase
+      .from('subdivisions')
+      .update({ records_location: location || null })
+      .eq('id', subdivisionId)
+      .select('id, records_location')
+      .single()
+  );
 }

@@ -35,6 +35,7 @@ export async function formView(el, params, ctx) {
   let appId = existing?.id ?? null;
   const status = existing?.status ?? 'draft';
   const answering = status === 'info_requested';
+  const revising = status === 'rejected';
   let savedFiles = [...existingFiles];
   let queued = []; // File objects not yet uploaded
 
@@ -50,7 +51,7 @@ export async function formView(el, params, ctx) {
     <div class="page-head">
       <div>
         <p class="crumbs"><a href="${appId ? `#/app/${appId}` : '#/'}">← ${appId ? 'Back to application' : 'My applications'}</a></p>
-        <h1>${editing ? (answering ? 'Update your application' : 'Edit draft') : 'New application'}</h1>
+        <h1>${editing ? (answering ? 'Update your application' : revising ? 'Revise and resubmit' : 'Edit draft') : 'New application'}</h1>
         ${existing ? html`<p class="muted">${existing.reference_no} · ${statusBadge(status)}</p>` : ''}
       </div>
     </div>
@@ -58,6 +59,13 @@ export async function formView(el, params, ctx) {
     ${answering ? html`
       <div class="callout callout-warning">You can update details and add files while the property manager has questions.
         When you're done, reply to their message on the application page so they know to look again.</div>` : ''}
+
+    ${revising ? html`
+      <div class="callout callout-critical">
+        <strong>The property manager returned this application.</strong>
+        <p class="prewrap" style="margin:.35rem 0 0">${existing.rejection_reason ?? ''}</p>
+        <p style="margin:.35rem 0 0">Change what's needed below, then resubmit it for a fresh review.</p>
+      </div>` : ''}
 
     <form id="app-form" class="form" novalidate>
       <div class="form-error" role="alert" tabindex="-1" hidden></div>
@@ -156,7 +164,9 @@ export async function formView(el, params, ctx) {
       <div class="form-actions">
         ${status === 'draft' ? html`
           <button type="button" class="btn btn-secondary" data-action="save">Save draft</button>
-          <button type="submit" class="btn btn-primary" data-action="submit">Submit application</button>` : html`
+          <button type="submit" class="btn btn-primary" data-action="submit">Submit application</button>` : revising ? html`
+          <button type="button" class="btn btn-secondary" data-action="save">Save changes</button>
+          <button type="submit" class="btn btn-primary" data-action="submit">Resubmit application</button>` : html`
           <button type="submit" class="btn btn-primary" data-action="save">Save changes</button>`}
       </div>
     </form>`);
@@ -255,7 +265,7 @@ export async function formView(el, params, ctx) {
     need('applicant_name', 'Full name');
     need('title', 'Short title');
     need('scope_description', 'Scope of work');
-    if (forSubmit || answering) {
+    if (forSubmit || answering || revising) {
       need('project_type_id', 'Type of work');
       need('target_start_date', 'Start date');
       if (v.project_type_id && v.project_type_id === otherTypeId && !v.project_type_other) {
@@ -267,7 +277,7 @@ export async function formView(el, params, ctx) {
     if (v.target_start_date && v.est_completion_date && v.est_completion_date < v.target_start_date) {
       problems.push(['est_completion_date', 'Completion can\'t be before the start date.']);
     }
-    if (forSubmit && !v.acknowledged_ccrs) problems.push(['acknowledged_ccrs', 'Please confirm you have read the CC&Rs.']);
+    if (forSubmit && status === 'draft' && !v.acknowledged_ccrs) problems.push(['acknowledged_ccrs', 'Please confirm you have read the CC&Rs.']);
 
     $$('[aria-invalid]', form).forEach((n) => n.removeAttribute('aria-invalid'));
     problems.forEach(([name]) => form.elements[name]?.setAttribute('aria-invalid', 'true'));
@@ -287,9 +297,9 @@ export async function formView(el, params, ctx) {
     if (!validate(v, submit)) return;
     if (submit) {
       const ok = await confirmDialog({
-        title: 'Submit application?',
+        title: revising ? 'Resubmit application?' : 'Submit application?',
         message: 'Once submitted you won\'t be able to change it unless the property manager asks for more information.',
-        confirmLabel: 'Submit',
+        confirmLabel: revising ? 'Resubmit' : 'Submit',
       });
       if (!ok) return;
     }
@@ -314,7 +324,7 @@ export async function formView(el, params, ctx) {
 
       if (submit) {
         await setStatus(appId, 'submitted');
-        toast('Application submitted.');
+        toast(revising ? 'Application resubmitted.' : 'Application submitted.');
       } else {
         toast(answering ? 'Changes saved.' : 'Draft saved.');
       }

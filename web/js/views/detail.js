@@ -41,7 +41,7 @@ export async function detailView(el, params, ctx) {
         <p class="muted">${app.reference_no} · ${addressOf(app.lot)}</p>
       </div>
       <div class="head-actions">
-        ${canEdit(s) ? html`<a class="btn ${s === 'draft' ? 'btn-primary' : 'btn-secondary'}" href="#/app/${app.id}/edit">${s === 'draft' ? 'Continue editing' : 'Update details'}</a>` : ''}
+        ${canEdit(s) ? html`<a class="btn ${s === 'info_requested' ? 'btn-secondary' : 'btn-primary'}" href="#/app/${app.id}/edit">${{ draft: 'Continue editing', rejected: 'Revise and resubmit' }[s] ?? 'Update details'}</a>` : ''}
         ${canWithdraw(s) ? html`<button class="btn btn-ghost-danger" data-action="withdraw">${s === 'draft' ? 'Discard draft' : 'Withdraw'}</button>` : ''}
       </div>
     </div>
@@ -49,8 +49,17 @@ export async function detailView(el, params, ctx) {
     <div class="status-panel card status-${STATUS[s]?.tone}">
       <div>${statusBadge(s)}</div>
       <p>${STATUS[s]?.help}</p>
-      ${s === 'draft' ? html`<p class="small muted">Drafts aren't seen by the property manager until you submit.</p>` : ''}
+      ${s === 'draft' ? html`<p class="small muted">Drafts are private: the property manager can't see them until you submit.</p>` : ''}
     </div>
+
+    ${s === 'rejected' && app.rejection_reason ? html`
+      <section class="card decision decision-denied">
+        <h2>Returned by the property manager</h2>
+        <p class="small muted">Rejected on ${formatDate(app.rejected_at)}</p>
+        <h3>Reason</h3>
+        <p class="prewrap">${app.rejection_reason}</p>
+        <p class="small">Update your application to address this, then resubmit it. Or withdraw it if you no longer plan the work.</p>
+      </section>` : ''}
 
     ${['approved', 'approved_with_conditions', 'denied', 'completed'].includes(s) && app.decided_at ? html`
       <section class="card decision decision-${s === 'denied' ? 'denied' : 'approved'}">
@@ -131,8 +140,8 @@ export async function detailView(el, params, ctx) {
           <h2>What happens next</h2>
           <ol class="steps">
             <li>The property manager checks your application and may ask questions.</li>
-            <li>They add their recommendation and send it to the Board.</li>
-            <li>The Board makes the final decision, which will appear on this page.</li>
+            <li>They either return it to you with a reason, or approve it and send it to the Board.</li>
+            <li>The Board makes the final decision. You'll get an email, and it will appear on this page.</li>
           </ol>
         </section>
       </aside>
